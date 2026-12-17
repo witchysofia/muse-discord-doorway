@@ -53,3 +53,9 @@ cp .env.example .env
 set -a; source .env; set +a
 python3 -m doorway.daemon --config config.example.toml --check
 ```
+
+## Host options
+
+Windows PC: if the PC stays on, Docker Desktop or Python can run the daemon there. With Muse desktop/file access and permission, your Muse can clone this repo and help configure `.env`, Docker, and the hook on that PC. If the PC sleeps or shuts down, the doorway sleeps too.
+
+Separate cloud/VPS: you can give your Muse SSH access to a VPS you control, from the Muse VM, so it can deploy and maintain the daemon there. Use a dedicated SSH key, least-privilege user where possible, and ask before hosting unrelated projects on that machine. The bot token still lives only on the daemon host.
