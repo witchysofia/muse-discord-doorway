@@ -1,0 +1,26 @@
+# Optional. Environment variables override these values. No secrets here.
+[discord]
+application_id = ""
+bot_user_id = ""
+guild_id = ""
+dm_whitelist_user_ids = []
+channel_whitelist_ids = []
+cap_exempt_user_ids = []
+context_messages = 50
+direct_context_messages = 15
+dm_context_messages = 25
+mention_context_messages = 10
+ambient_min_messages = 2
+ambient_max_messages = 5
+ambient_time_sweep_seconds = 3600
+channel_soft_cap_per_hour = 20
+dm_soft_cap_per_hour = 40
+hard_cap_per_day = 300
+
+[daemon]
+api_host = "127.0.0.1"
+api_port = 8765
+state_dir = "state"
+presence_status = "online"
+presence_text = "present, may stay silent"
+gateway_url = "wss://gateway.discord.gg/?v=10&encoding=json"

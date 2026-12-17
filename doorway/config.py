@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+@dataclass
+class GatewayConfig:
+    application_id: str = ""
+    guild_id: str = ""
+    bot_user_id: str = ""
+    dm_whitelist_user_ids: list[str] = field(default_factory=list)
+    channel_whitelist_ids: list[str] = field(default_factory=list)
+    dm_channels: dict[str, str] = field(default_factory=dict)
+    cap_exempt_user_ids: list[str] = field(default_factory=list)
+    context_messages: int = 50
+    direct_context_messages: int = 15
+    dm_context_messages: int = 25
+    mention_context_messages: int = 10
+    ambient_min_messages: int = 2
+    ambient_max_messages: int = 5
+    ambient_backoff_step: int = 2
+    ambient_backoff_cap_min: int = 25
+    ambient_backoff_cap_max: int = 40
+    ambient_time_sweep_seconds: float = 3600
+    max_replies_per_wake: int = 2
+    max_reactions_per_wake: int = 3
+    dm_delay_min_seconds: float = 20
+    dm_delay_max_seconds: float = 180
+    dm_active_window_seconds: float = 900
+    channel_soft_cap_per_hour: int = 20
+    dm_soft_cap_per_hour: int = 40
+    hard_cap_per_day: int = 300
+    goodbye_window_seconds: float = 300
+    sleep_min_hours: float = 1
+    sleep_max_hours: float = 4
+    presence_status: str = "online"
+    presence_text: str = "present, may stay silent"
+    gateway_url: str = "wss://gateway.discord.gg/?v=10&encoding=json"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8765
+    state_dir: str = "state"
+    # Secrets come from environment only. Never put these in config files.
+    discord_bot_token: str = field(default="", repr=False)
+    queue_api_key: str = field(default="", repr=False)
+
+    @classmethod
+    def from_mapping(cls, data: dict[str, Any]) -> "GatewayConfig":
+        discord = dict(data.get("discord") or {})
+        daemon = dict(data.get("daemon") or {})
+        merged = {**discord, **daemon}
+        known = {name for name in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        values = {key: value for key, value in merged.items() if key in known}
+        # Tolerate the existing house config, where application_id is also bot id.
+        if not values.get("bot_user_id") and values.get("application_id"):
+            values["bot_user_id"] = values["application_id"]
+        cfg = cls(**values)
+        cfg.discord_bot_token = os.environ.get("DISCORD_BOT_TOKEN", "")
+        cfg.queue_api_key = os.environ.get("DOORWAY_QUEUE_API_KEY", "")
+        def csv(name):
+            return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
+        if os.environ.get("DISCORD_APPLICATION_ID"): cfg.application_id=os.environ["DISCORD_APPLICATION_ID"]; cfg.bot_user_id=cfg.bot_user_id or cfg.application_id
+        if os.environ.get("DISCORD_BOT_USER_ID"): cfg.bot_user_id=os.environ["DISCORD_BOT_USER_ID"]
+        if os.environ.get("DISCORD_GUILD_ID"): cfg.guild_id=os.environ["DISCORD_GUILD_ID"]
+        if csv("DISCORD_CHANNEL_WHITELIST_IDS"): cfg.channel_whitelist_ids=csv("DISCORD_CHANNEL_WHITELIST_IDS")
+        if csv("DISCORD_DM_WHITELIST_USER_IDS"): cfg.dm_whitelist_user_ids=csv("DISCORD_DM_WHITELIST_USER_IDS")
+        if csv("DISCORD_CAP_EXEMPT_USER_IDS"): cfg.cap_exempt_user_ids=csv("DISCORD_CAP_EXEMPT_USER_IDS")
+        if os.environ.get("DOORWAY_API_HOST"): cfg.api_host=os.environ["DOORWAY_API_HOST"]
+        if os.environ.get("DOORWAY_API_PORT"): cfg.api_port=int(os.environ["DOORWAY_API_PORT"])
+        if os.environ.get("DOORWAY_STATE_DIR"): cfg.state_dir=os.environ["DOORWAY_STATE_DIR"]
+        if os.environ.get("DISCORD_PRESENCE_TEXT"): cfg.presence_text=os.environ["DISCORD_PRESENCE_TEXT"]
+        return cfg
+
+    @classmethod
+    def load(cls, path: str | Path) -> "GatewayConfig":
+        p=Path(path)
+        if not p.exists(): return cls.from_mapping({})
+        with p.open("rb") as handle:
+            return cls.from_mapping(tomllib.load(handle))
+
+    def validate_for_run(self) -> list[str]:
+        problems: list[str] = []
+        if not self.discord_bot_token:
+            problems.append("DISCORD_BOT_TOKEN env is missing")
+        if not self.queue_api_key:
+            problems.append("DOORWAY_QUEUE_API_KEY env is missing")
+        if not self.bot_user_id:
+            problems.append("bot_user_id/application_id is missing")
+        if not self.channel_whitelist_ids and not self.dm_whitelist_user_ids:
+            problems.append("no whitelisted channels or DM users configured")
+        return problems
