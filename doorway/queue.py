@@ -77,16 +77,39 @@ class WakeQueue:
         # Public shape is deliberately only boolean/count/version.
         return {"wake": count > 0, "count": count, "version": int(version_row["value"])}
 
-    def fetch_pending(self, limit: int = 10, now: float | None = None) -> list[dict[str, Any]]:
+    def fetch_pending(self, limit: int = 10, now: float | None = None,
+                      channel_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        """Pending wakes, optionally only for a worker's shard of channel/DM ids.
+
+        channel_ids=None means every room (legacy/fallback). An empty list
+        means an empty shard and returns nothing, never everything.
+        """
         stamp = now if now is not None else time.time()
         limit = max(1, min(int(limit), 50))
+        if channel_ids is not None and not channel_ids:
+            return []
+        sql = ("SELECT payload_json FROM wakes WHERE status='pending' AND available_at<=?")
+        params: list[Any] = [stamp]
+        if channel_ids is not None:
+            sql += " AND channel_id IN (%s)" % ",".join("?" * len(channel_ids))
+            params.extend(str(c) for c in channel_ids)
+        sql += " ORDER BY created_at ASC LIMIT ?"
+        params.append(limit)
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [json.loads(row["payload_json"]) for row in rows]
+
+    def volume(self, window_seconds: float = 3600, now: float | None = None) -> dict[str, Any]:
+        """Inbound wake volume per channel over the window, for shard sizing."""
+        stamp = now if now is not None else time.time()
+        window = max(60.0, min(float(window_seconds), 86400.0))
         with self._lock:
             rows = self._conn.execute(
-                "SELECT payload_json FROM wakes WHERE status='pending' AND available_at<=? "
-                "ORDER BY created_at ASC LIMIT ?",
-                (stamp, limit),
-            ).fetchall()
-        return [json.loads(row["payload_json"]) for row in rows]
+                "SELECT channel_id, COUNT(*) AS n FROM wakes WHERE created_at>? "
+                "GROUP BY channel_id", (stamp - window,)).fetchall()
+        per_channel = {row["channel_id"]: int(row["n"]) for row in rows}
+        return {"window_seconds": window, "total": sum(per_channel.values()),
+                "per_channel": per_channel}
 
     def ack(self, wake_id: str, decision: dict[str, Any]) -> dict[str, Any] | None:
         with self._lock, self._conn:

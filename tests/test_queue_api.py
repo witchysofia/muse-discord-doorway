@@ -79,6 +79,23 @@ class QueueApiTests(unittest.TestCase):
         self.assertFalse(self.queue.wake_flag(now=1030)["wake"])
         self.assertTrue(self.queue.wake_flag(now=1061)["wake"])
 
+    def test_shard_filter_and_volume(self):
+        for channel in ("a", "b", "a"):
+            self.queue.enqueue({"reason": "direct", "channel_id": channel,
+                                "is_dm": False, "trigger": {}, "context": []}, now=1000)
+        status, fetched = request(self.base + "/queue?channels=b", key="test-key")
+        self.assertEqual(status, 200)
+        self.assertEqual([w["channel_id"] for w in fetched["wakes"]], ["b"])
+        status, fetched = request(self.base + "/queue?channels=", key="test-key")
+        self.assertEqual(fetched["wakes"], [])
+        status, vol = request(self.base + "/queue/volume?window=3600", key="test-key")
+        self.assertEqual(status, 200)
+        # volume uses wall clock, so old synthetic wakes fall outside; shape only here
+        self.assertIn("per_channel", vol)
+        self.assertEqual(self.queue.volume(3600, now=2000)["per_channel"], {"a": 2, "b": 1})
+        status, denied = request(self.base + "/queue/volume")
+        self.assertEqual(status, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

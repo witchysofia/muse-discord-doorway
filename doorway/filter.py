@@ -20,6 +20,7 @@ class Event:
     author_username: str = ""
     author_bot: bool = False
     content: str = ""
+    attachments: list[dict[str, Any]] = field(default_factory=list)
     mentions_bot: bool = False
     reply_to_bot: bool = False
     reply_to_id: str | None = None
@@ -44,6 +45,27 @@ class RoomState:
     unseen_message_ids: list[str] = field(default_factory=list)
 
 
+
+def _normalize_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Attachment metadata only; signed CDN URLs stay in queue/state, never logs."""
+    out: list[dict[str, Any]] = []
+    for raw in (payload.get("attachments") or [])[:10]:
+        if not isinstance(raw, dict):
+            continue
+        out.append({
+            "id": str(raw.get("id") or ""),
+            "filename": str(raw.get("filename") or ""),
+            "content_type": str(raw.get("content_type") or ""),
+            "size": raw.get("size"),
+            "width": raw.get("width"),
+            "height": raw.get("height"),
+            "url": str(raw.get("url") or ""),
+            "proxy_url": str(raw.get("proxy_url") or ""),
+            "description": str(raw.get("description") or ""),
+            "spoiler": bool(int(raw.get("flags") or 0) & 8),
+        })
+    return out
+
 def normalize_discord_message(payload: dict[str, Any], cfg: GatewayConfig, kind: str = "message_create") -> Event:
     author = payload.get("author") or {}
     ref = payload.get("referenced_message") or {}
@@ -61,6 +83,7 @@ def normalize_discord_message(payload: dict[str, Any], cfg: GatewayConfig, kind:
         author_username=str(author.get("username") or ""),
         author_bot=bool(author.get("bot")),
         content=str(payload.get("content") or ""),
+        attachments=_normalize_attachments(payload),
         mentions_bot=any(str((m or {}).get("id")) == cfg.bot_user_id for m in payload.get("mentions") or []),
         reply_to_bot=str(ref_author.get("id") or "") == cfg.bot_user_id,
         reply_to_id=str(ref.get("id")) if ref.get("id") else None,
@@ -106,6 +129,12 @@ class HouseFilter:
     def _record_history(self, event: Event) -> None:
         room = self.room(event.channel_id)
         item = asdict(event)
+        if event.kind == "message_update" and not item.get("attachments"):
+            # MESSAGE_UPDATE payloads may be partial; keep known attachments.
+            for old in room.history:
+                if old.get("message_id") == event.message_id and old.get("attachments"):
+                    item["attachments"] = old["attachments"]
+                    break
         # Replace an edited copy instead of duplicating it in context.
         room.history = [h for h in room.history if h.get("message_id") != event.message_id]
         room.history.append(item)

@@ -49,8 +49,26 @@ def make_handler(queue: WakeQueue, api_key: str, on_ack: AckCallback | None = No
                 if not self._authorized():
                     self._send_json(401, {"ok": False, "error": "unauthorized"})
                     return
-                limit = int((parse_qs(parsed.query).get("limit") or ["10"])[0])
-                self._send_json(200, {"ok": True, "wakes": queue.fetch_pending(limit=limit)})
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    limit = int((query.get("limit") or ["10"])[0])
+                except ValueError:
+                    limit = 10
+                channels = None
+                if "channels" in query:
+                    channels = [c for c in query["channels"][0].split(",") if c]
+                self._send_json(200, {"ok": True,
+                                      "wakes": queue.fetch_pending(limit=limit, channel_ids=channels)})
+                return
+            if parsed.path == "/queue/volume":
+                if not self._authorized():
+                    self._send_json(401, {"ok": False, "error": "unauthorized"})
+                    return
+                try:
+                    window = float((parse_qs(parsed.query).get("window") or ["3600"])[0])
+                except ValueError:
+                    window = 3600
+                self._send_json(200, {"ok": True, **queue.volume(window)})
                 return
             self._send_json(404, {"ok": False, "error": "not_found"})
 

@@ -36,6 +36,17 @@ curl http://127.0.0.1:8765/wake
 5. Put HTTPS in front before Muse reaches it from elsewhere: Tailscale Serve, Cloudflare Tunnel, Caddy, or nginx. `/wake` is boolean/count/version only. `/queue` and ack require `X-Doorway-Queue-Key`.
 6. Add Muse hook from `templates/hook.md`, dry-run first, enable after silent check.
 
+## Optional: warm workers
+
+Fresh wake per message works, but reloads instructions every time. The
+optional warm shape keeps 1–3 workers waiting quietly (waiting costs no
+model tokens), splitting your whitelist between them by inbound volume per
+hour so workers never look at the same rooms. Quiet workers spin down and
+their rooms merge back. Plain-language explanation and pieces list:
+`templates/warm-workers.md`. Queue support is built in:
+`GET /queue?channels=id,id` (one shard only) and `GET /queue/volume`
+(wakes per channel last hour), both behind the queue key.
+
 ## Rules baked in
 
 Closed by default. Whitelisted channels and DM users only. Direct tag/reply wakes. Ambient waking after randomized 2-5 messages with silence backoff. DM delay opens door, active conversation window has no delay. Caps, goodbye window, sleep, hard cap. Silence is valid.
