@@ -26,6 +26,25 @@ class GatewayConfig:
     ambient_backoff_cap_min: int = 25
     ambient_backoff_cap_max: int = 40
     ambient_time_sweep_seconds: float = 3600
+    # Heat-sensitive ambient sweep: interval shrinks toward the floor in a
+    # lively room and cools back toward ambient_time_sweep_seconds.
+    ambient_heat_enabled: bool = True
+    ambient_heat_floor_seconds: float = 180
+    ambient_heat_window_seconds: float = 1800
+    ambient_heat_bot_weight: float = 0.35  # bot/resident messages: lower, never zero
+    ambient_heat_room_kind_weights: dict[str, float] = field(default_factory=dict)
+    # Room context cache ("note on door"): metadata only, labelled as data.
+    room_context_stale_seconds: float = 86400
+    room_kinds: dict[str, str] = field(default_factory=dict)  # channel_id -> kind label
+    # Proactive knock-first: rare, opt-in per room, off by default.
+    proactive_enabled: bool = False
+    proactive_channel_ids: list[str] = field(default_factory=list)
+    proactive_min_interval_seconds: float = 21600  # 6h
+    proactive_max_interval_seconds: float = 86400  # 24h
+    proactive_silence_backoff_multiplier: float = 1.5
+    # Expecting-reply flags: one-shot, quiet age-out.
+    expecting_reply_default_ttl_seconds: float = 86400
+    expecting_reply_max_ttl_seconds: float = 604800  # 7d
     max_replies_per_wake: int = 2
     max_reactions_per_wake: int = 3
     dm_delay_min_seconds: float = 20
@@ -37,6 +56,9 @@ class GatewayConfig:
     goodbye_window_seconds: float = 300
     sleep_min_hours: float = 1
     sleep_max_hours: float = 4
+    # Deliberate sleep, chosen by the resident at any time (not only caps).
+    deliberate_sleep_min_hours: float = 0.25
+    deliberate_sleep_max_hours: float = 12
     presence_status: str = "online"
     presence_text: str = "present, may stay silent"
     gateway_url: str = "wss://gateway.discord.gg/?v=10&encoding=json"
@@ -52,12 +74,21 @@ class GatewayConfig:
         discord = dict(data.get("discord") or {})
         daemon = dict(data.get("daemon") or {})
         merged = {**discord, **daemon}
+        # Room-kind labels may also live in a top-level [room_kinds] table.
+        if isinstance(data.get("room_kinds"), dict):
+            merged["room_kinds"] = {**dict(data["room_kinds"]), **dict(merged.get("room_kinds") or {})}
         known = {name for name in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         values = {key: value for key, value in merged.items() if key in known}
         # Tolerate the existing house config, where application_id is also bot id.
         if not values.get("bot_user_id") and values.get("application_id"):
             values["bot_user_id"] = values["application_id"]
         cfg = cls(**values)
+        # Normalize id-keyed tables from TOML (keys/values may be non-str).
+        cfg.room_kinds = {str(k): str(v) for k, v in dict(cfg.room_kinds or {}).items()}
+        cfg.ambient_heat_room_kind_weights = {
+            str(k): float(v) for k, v in dict(cfg.ambient_heat_room_kind_weights or {}).items()}
+        cfg.dm_channels = {str(k): str(v) for k, v in dict(cfg.dm_channels or {}).items()}
+        cfg.proactive_channel_ids = [str(x) for x in cfg.proactive_channel_ids or []]
         cfg.discord_bot_token = os.environ.get("DISCORD_BOT_TOKEN", "")
         cfg.queue_api_key = os.environ.get("DOORWAY_QUEUE_API_KEY", "")
         def csv(name):
@@ -68,6 +99,9 @@ class GatewayConfig:
         if csv("DISCORD_CHANNEL_WHITELIST_IDS"): cfg.channel_whitelist_ids=csv("DISCORD_CHANNEL_WHITELIST_IDS")
         if csv("DISCORD_DM_WHITELIST_USER_IDS"): cfg.dm_whitelist_user_ids=csv("DISCORD_DM_WHITELIST_USER_IDS")
         if csv("DISCORD_CAP_EXEMPT_USER_IDS"): cfg.cap_exempt_user_ids=csv("DISCORD_CAP_EXEMPT_USER_IDS")
+        if csv("DISCORD_PROACTIVE_CHANNEL_IDS"): cfg.proactive_channel_ids=csv("DISCORD_PROACTIVE_CHANNEL_IDS")
+        if os.environ.get("DOORWAY_PROACTIVE_ENABLED"):
+            cfg.proactive_enabled = os.environ["DOORWAY_PROACTIVE_ENABLED"].strip().lower() in ("1", "true", "yes", "on")
         if os.environ.get("DOORWAY_API_HOST"): cfg.api_host=os.environ["DOORWAY_API_HOST"]
         if os.environ.get("DOORWAY_API_PORT"): cfg.api_port=int(os.environ["DOORWAY_API_PORT"])
         if os.environ.get("DOORWAY_STATE_DIR"): cfg.state_dir=os.environ["DOORWAY_STATE_DIR"]
@@ -91,4 +125,25 @@ class GatewayConfig:
             problems.append("bot_user_id/application_id is missing")
         if not self.channel_whitelist_ids and not self.dm_whitelist_user_ids:
             problems.append("no whitelisted channels or DM users configured")
+        if self.proactive_enabled:
+            if not self.proactive_channel_ids:
+                problems.append("proactive_enabled but no proactive_channel_ids opt-in rooms")
+            unknown = [c for c in self.proactive_channel_ids if c not in self.channel_whitelist_ids]
+            if unknown:
+                problems.append("proactive_channel_ids must also be whitelisted channels")
+            if self.proactive_min_interval_seconds <= 0 or \
+                    self.proactive_max_interval_seconds < self.proactive_min_interval_seconds:
+                problems.append("proactive interval bounds are invalid")
+        if self.ambient_heat_enabled and self.ambient_time_sweep_seconds > 0:
+            if self.ambient_heat_floor_seconds <= 0 or \
+                    self.ambient_heat_floor_seconds > self.ambient_time_sweep_seconds:
+                problems.append("ambient_heat_floor_seconds must be within the sweep ceiling")
+            if self.ambient_heat_window_seconds <= 0:
+                problems.append("ambient_heat_window_seconds must be positive")
+        if self.deliberate_sleep_min_hours <= 0 or \
+                self.deliberate_sleep_max_hours < self.deliberate_sleep_min_hours:
+            problems.append("deliberate sleep bounds are invalid")
+        if self.expecting_reply_default_ttl_seconds <= 0 or \
+                self.expecting_reply_max_ttl_seconds < self.expecting_reply_default_ttl_seconds:
+            problems.append("expecting-reply TTL bounds are invalid")
         return problems

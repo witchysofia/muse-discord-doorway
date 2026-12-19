@@ -98,7 +98,7 @@ class FilterTests(unittest.TestCase):
     def test_normalize_attachments(self):
         payload = {
             "id": "43", "channel_id": "test", "guild_id": "guild", "content": "what is this?",
-            "author": {"id": "sofia", "username": "witchysofia"},
+            "author": {"id": "host", "username": "host"},
             "attachments": [{
                 "id": "99", "filename": "pic.png", "content_type": "image/png",
                 "size": 1234, "width": 1600, "height": 1600,
@@ -114,10 +114,7 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(att["width"], 1600)
         self.assertTrue(att["spoiler"])
         wake = HouseFilter(cfg(), rng=random.Random(5)).handle_event(
-            Event(kind="message_create", message_id="43", author_id="sofia", channel_id="test",
-                  content="what is this?", mentions_mochi=True, attachments=normalized.attachments)
-            if "mentions_mochi" in Event.__dataclass_fields__ else
-            Event(kind="message_create", message_id="43", author_id="sofia", channel_id="test",
+            Event(kind="message_create", message_id="43", author_id="host", channel_id="test",
                   content="what is this?", mentions_bot=True, attachments=normalized.attachments))
         self.assertEqual(wake["trigger"]["attachments"][0]["filename"], "pic.png")
         self.assertEqual(wake["context"][-1]["attachments"][0]["filename"], "pic.png")

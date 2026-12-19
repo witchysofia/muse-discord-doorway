@@ -52,3 +52,10 @@ session, not a daemon: it can be interrupted or compacted, which is why
 the supervisor fallback exists. Silence, caps, and private-material rules
 are unchanged; a warm worker decides reply/react/silence exactly like a
 fresh one.
+
+All wake reasons shard the same way, by `channel_id`: direct, ambient,
+heat-driven `ambient_time_sweep`, `expecting_reply`, and opt-in
+`proactive_knock` wakes for a room go to whichever worker owns that room.
+Proactive knocks are rare and off by default; they do not change shard
+sizing. Deliberate sleep and expecting-reply flags live in daemon state,
+not worker state, so spinning workers down never loses them.

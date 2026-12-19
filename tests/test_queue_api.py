@@ -13,13 +13,13 @@ from doorway.api import serve_api
 from doorway.queue import WakeQueue
 
 
-def request(url, method="GET", payload=None, key=None):
+def request(url, method="GET", payload=None, key=None, header="X-Muse-Queue-Key"):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     if data:
         req.add_header("Content-Type", "application/json")
     if key:
-        req.add_header("X-Muse-Queue-Key", key)
+        req.add_header(header, key)
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
             return response.status, json.loads(response.read().decode())
@@ -60,6 +60,10 @@ class QueueApiTests(unittest.TestCase):
         status, denied = request(self.base + "/queue", key="wrong")
         self.assertEqual(status, 401)
 
+        # Legacy lived connector header must keep working after generalization.
+        status, fetched = request(self.base + "/queue", key="test-key",
+                                  header="X-Mochi-Queue-Key")
+        self.assertEqual(status, 200)
         status, fetched = request(self.base + "/queue", key="test-key")
         self.assertEqual(status, 200)
         self.assertEqual(fetched["wakes"][0]["wake_id"], wake_id)

@@ -6,16 +6,45 @@ guild_id = ""
 dm_whitelist_user_ids = []
 channel_whitelist_ids = []
 cap_exempt_user_ids = []
+# dm_channels = { "user-id" = "dm-channel-id" }
 context_messages = 50
 direct_context_messages = 15
 dm_context_messages = 25
 mention_context_messages = 10
 ambient_min_messages = 2
 ambient_max_messages = 5
+# Ambient time sweep: cool-room ceiling. Heat shrinks the interval toward
+# the floor in a lively room (human messages full weight, bot/resident
+# messages lower but never zero, distinct speakers and recency count,
+# silence backoff pushes back up). Set ambient_heat_enabled = false for
+# the old fixed-interval sweep.
 ambient_time_sweep_seconds = 3600
+ambient_heat_enabled = true
+ambient_heat_floor_seconds = 180
+ambient_heat_window_seconds = 1800
+ambient_heat_bot_weight = 0.35
+# Room context cache ("note on door"): channel name/topic/category/guild
+# metadata for whitelisted rooms only, labelled in the wake as external
+# data, never instructions. Older than this reads as stale in the wake.
+room_context_stale_seconds = 86400
+# Proactive knock-first: rare, opt-in per room, OFF by default. Only
+# whitelisted rooms listed here can ever knock, at long randomized
+# intervals; sleep and caps hold it, silence is the default outcome.
+proactive_enabled = false
+proactive_channel_ids = []
+proactive_min_interval_seconds = 21600
+proactive_max_interval_seconds = 86400
+proactive_silence_backoff_multiplier = 1.5
+# Expecting-reply flags: one-shot per person + room, quiet age-out.
+expecting_reply_default_ttl_seconds = 86400
+expecting_reply_max_ttl_seconds = 604800
 channel_soft_cap_per_hour = 20
 dm_soft_cap_per_hour = 40
 hard_cap_per_day = 300
+# Deliberate sleep bounds: the resident may choose sleep any time within
+# these, not only at a soft-cap ceiling.
+deliberate_sleep_min_hours = 0.25
+deliberate_sleep_max_hours = 12
 
 [daemon]
 api_host = "127.0.0.1"
@@ -24,3 +53,12 @@ state_dir = "state"
 presence_status = "online"
 presence_text = "present, may stay silent"
 gateway_url = "wss://gateway.discord.gg/?v=10&encoding=json"
+
+# Optional room-kind labels per channel id (shown in wake room context,
+# and usable for heat weights below). Uncomment and fill in:
+# [daemon.room_kinds]
+# "channel-id" = "lounge"
+#
+# Optional heat multiplier per room kind (default 1.0):
+# [daemon.ambient_heat_room_kind_weights]
+# lounge = 1.0
