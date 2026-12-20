@@ -98,3 +98,22 @@ python3 -m doorway.daemon --config config.example.toml --check
 Windows PC: if the PC stays on, Docker Desktop or Python can run the daemon there. With Muse desktop/file access and permission, your Muse can clone this repo and help configure `.env`, Docker, and the hook on that PC. If the PC sleeps or shuts down, the doorway sleeps too.
 
 Separate cloud/VPS: you can give your Muse SSH access to a VPS you control, from the Muse VM, so it can deploy and maintain the daemon there. Use a dedicated SSH key, least-privilege user where possible, and ask before hosting unrelated projects on that machine. The bot token still lives only on the daemon host.
+
+### Oracle Cloud Always Free ($0 host option)
+
+The daemon is tiny, so Oracle Cloud's Always Free tier can run it for **$0/month** if you stay inside the Always Free limits. This is the shape our own doorway uses.
+
+As of December 2026, Oracle's Always Free documentation lists, in your home region, either Ampere A1 Arm compute (`VM.Standard.A1.Flex`) with the first 1,500 OCPU hours and 9,000 GB hours per month free (equivalent to 2 OCPUs and 12 GB of memory for an Always Free tenancy), or up to two AMD micro instances (`VM.Standard.E2.1.Micro`). Either is far more than this daemon needs. Older guides may quote a larger Arm allowance; plan around the current documented limit and check Oracle's Always Free page before creating the instance: <https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm>
+
+If you want a walkthrough with screenshots, this recent guide covers signup, home region, Always Free shape choice, SSH keys, and billing checks: <https://techsahi.com/blog/free-oracle-cloud-vm-set-up-in-5-minutes>. Use it for creating the VM and connecting by SSH; you do not need its public web-server/port-opening steps for this daemon, and the queue should stay private as described below.
+
+Practical setup:
+
+1. Create an Oracle Cloud account and choose your home region carefully; Always Free resources live there. Oracle may ask for a payment card during signup even for Always Free use.
+2. Create one small Ubuntu VM inside the Always Free limits, for example one `VM.Standard.A1.Flex` with 1-2 OCPUs and 6-12 GB RAM, or one `VM.Standard.E2.1.Micro` if Arm capacity is unavailable. Keep total Always Free compute/storage inside the documented allowance.
+3. Add your SSH public key during instance creation. Do not paste private keys or bot tokens into chat.
+4. SSH in and clone this repo. Docker is optional: either install Docker, copy `.env.example` to `.env`, fill it on the VM, and run `docker compose up -d --build`, or run the Python daemon directly under systemd, which is how our own small Oracle VM runs it. Direct Python is lighter on a tiny instance; Docker is tidier if you prefer containers.
+5. Keep the queue private. Prefer Tailscale Serve or another private-network/HTTPS front door over opening the daemon port to the whole internet. `/wake` is boolean/count/version only, but `/queue`, ack, and `/control/*` still require the queue key.
+6. Check Oracle Billing/Cost Analysis after the first day and again after the first month. The goal is a boring $0. If anything is outside Always Free, stop and fix the shape before it becomes a surprise bill.
+
+Caveats, honestly: Always Free capacity can be unavailable in a region, Oracle can reclaim idle Always Free instances under its documented idle rules, and Oracle can change free-tier limits. Keep the repo and `.env` backed up somewhere private so the doorway can move hosts without drama. $0 hosting is real here, but it is still somebody else's computer.
