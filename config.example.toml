@@ -39,6 +39,8 @@ proactive_enabled = false
 proactive_channel_ids = []
 proactive_min_interval_seconds = 21600
 proactive_max_interval_seconds = 86400
+# [discord.proactive_channel_interval_seconds]
+# "channel-id" = [3600, 14400]  # optional per-room override
 proactive_silence_backoff_multiplier = 1.5
 # Expecting-reply flags: one-shot per person + room, quiet age-out.
 expecting_reply_default_ttl_seconds = 86400

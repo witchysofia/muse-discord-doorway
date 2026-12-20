@@ -479,3 +479,9 @@ class ReactionAndNameWakeTests(unittest.TestCase):
         e=event(2,ts=1010);e.content='"Mochi"';self.assertFalse(f.handle_event(e)["wake"])
         e=event(3,ts=1020);e.content="Mochi, porch?";wake=f.handle_event(e)
         self.assertEqual(wake["reason"],"name_wake"); self.assertTrue(wake["name_wake"]["soft"])
+
+class ProactiveChannelIntervalTests(unittest.TestCase):
+    def test_channel_override_bounds(self):
+        f=HouseFilter(cfg(proactive_enabled=True,proactive_channel_ids=["test"],proactive_channel_interval_seconds={"test":[3600,14400]}),rng=random.Random(23))
+        room=f.room("test")
+        for _ in range(20): self.assertTrue(3600 <= f.roll_proactive_interval(room) <= 14400)

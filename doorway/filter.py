@@ -51,6 +51,7 @@ class Event:
 
 @dataclass
 class RoomState:
+    channel_id: str = ""
     ambient_counter: int = 0
     ambient_target: int = 3
     consecutive_ambient_quiet: int = 0
@@ -171,7 +172,7 @@ class HouseFilter:
 
     def room(self, channel_id: str) -> RoomState:
         if channel_id not in self.rooms:
-            room = RoomState()
+            room = RoomState(channel_id=str(channel_id))
             room.ambient_target = self.roll_ambient_target(room)
             self.rooms[channel_id] = room
         return self.rooms[channel_id]
@@ -499,12 +500,17 @@ class HouseFilter:
                                       if self.proactive_effective(c)],
         }
 
+    def proactive_bounds(self, channel_id: str) -> tuple[float,float]:
+        bounds=self.config.proactive_channel_interval_seconds.get(str(channel_id))
+        if bounds and len(bounds)==2: return float(bounds[0]),float(bounds[1])
+        return self.config.proactive_min_interval_seconds,self.config.proactive_max_interval_seconds
+
     def roll_proactive_interval(self, room: RoomState) -> float:
         cfg = self.config
-        base = self.rng.uniform(cfg.proactive_min_interval_seconds,
-                                cfg.proactive_max_interval_seconds)
+        low,high=self.proactive_bounds(room.channel_id)
+        base = self.rng.uniform(low, high)
         multiplier = cfg.proactive_silence_backoff_multiplier ** room.consecutive_proactive_quiet
-        return min(base * multiplier, cfg.proactive_max_interval_seconds * 4)
+        return min(base * multiplier, high * 4)
 
     # --- Ambient heat ---------------------------------------------------------
 
@@ -671,7 +677,7 @@ class HouseFilter:
                 # Just woke here for unseen messages; knock later instead.
                 room.next_proactive_ts = stamp + self.roll_proactive_interval(room)
                 continue
-            if stamp - room.next_proactive_ts > self.config.proactive_max_interval_seconds:
+            if stamp - room.next_proactive_ts > self.proactive_bounds(channel_id)[1]:
                 # Stale schedule (daemon down, or just re-enabled): re-roll
                 # far out rather than knocking immediately.
                 room.next_proactive_ts = stamp + self.roll_proactive_interval(room)
@@ -869,7 +875,7 @@ class HouseFilter:
             # Just spoke here; a knock-first wake soon after is redundant.
             room.next_proactive_ts = max(
                 room.next_proactive_ts,
-                stamp + self.config.proactive_min_interval_seconds)
+                stamp + self.proactive_bounds(room.channel_id)[0])
         room.last_wake_ts = stamp
         considered_set = {str(x) for x in considered or []}
         room.unseen_message_ids = [mid for mid in room.unseen_message_ids if mid not in considered_set]

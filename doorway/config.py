@@ -42,6 +42,7 @@ class GatewayConfig:
     proactive_min_interval_seconds: float = 21600  # 6h
     proactive_max_interval_seconds: float = 86400  # 24h
     proactive_silence_backoff_multiplier: float = 1.5
+    proactive_channel_interval_seconds: dict[str, list[float]] = field(default_factory=dict)
     # Expecting-reply flags: one-shot, quiet age-out.
     expecting_reply_default_ttl_seconds: float = 86400
     expecting_reply_max_ttl_seconds: float = 604800  # 7d
@@ -94,6 +95,7 @@ class GatewayConfig:
             str(k): float(v) for k, v in dict(cfg.ambient_heat_room_kind_weights or {}).items()}
         cfg.dm_channels = {str(k): str(v) for k, v in dict(cfg.dm_channels or {}).items()}
         cfg.proactive_channel_ids = [str(x) for x in cfg.proactive_channel_ids or []]
+        cfg.proactive_channel_interval_seconds = {str(k):[float(x) for x in v] for k,v in dict(cfg.proactive_channel_interval_seconds or {}).items()}
         cfg.reaction_visibility_channel_ids = [str(x) for x in cfg.reaction_visibility_channel_ids or []]
         cfg.name_wake_channel_ids = [str(x) for x in cfg.name_wake_channel_ids or []]
         cfg.name_wake_names = [str(x) for x in cfg.name_wake_names or []]
@@ -147,6 +149,9 @@ class GatewayConfig:
             if self.proactive_min_interval_seconds <= 0 or \
                     self.proactive_max_interval_seconds < self.proactive_min_interval_seconds:
                 problems.append("proactive interval bounds are invalid")
+            for channel_id,bounds in self.proactive_channel_interval_seconds.items():
+                if channel_id not in self.proactive_channel_ids or len(bounds)!=2 or bounds[0]<=0 or bounds[1]<bounds[0]:
+                    problems.append("proactive_channel_interval_seconds bounds are invalid")
         for label, enabled, channels in (("reaction_visibility",self.reaction_visibility_enabled,self.reaction_visibility_channel_ids),("name_wake",self.name_wake_enabled,self.name_wake_channel_ids)):
             if enabled and not channels: problems.append(f"{label}_enabled but no {label}_channel_ids opt-in rooms")
             unknown=[c for c in channels if c not in self.channel_whitelist_ids]
