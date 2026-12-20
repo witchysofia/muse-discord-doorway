@@ -30,6 +30,11 @@ room_context_stale_seconds = 86400
 # Proactive knock-first: rare, opt-in per room, OFF by default. Only
 # whitelisted rooms listed here can ever knock, at long randomized
 # intervals; sleep and caps hold it, silence is the default outcome.
+reaction_visibility_enabled = false
+reaction_visibility_channel_ids = []
+name_wake_enabled = false
+name_wake_channel_ids = []
+name_wake_names = []
 proactive_enabled = false
 proactive_channel_ids = []
 proactive_min_interval_seconds = 21600

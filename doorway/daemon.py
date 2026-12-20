@@ -53,6 +53,14 @@ class Daemon:
                 self.filter.save_state(self.state_path)
             self.log({"event": event_type.lower()})
             return
+        if event_type in ("MESSAGE_REACTION_ADD", "MESSAGE_REACTION_REMOVE"):
+            with self._lock:
+                result=self.filter.handle_reaction(data, removed=event_type.endswith("REMOVE"))
+                if result.get("wake"):
+                    wake_id=self.queue.enqueue(result)
+                    self.log({"event":"wake_enqueued","reason":result["reason"],"channel_id":result["channel_id"],"wake_id":wake_id})
+                self.filter.save_state(self.state_path)
+            return
         if event_type not in ("MESSAGE_CREATE", "MESSAGE_UPDATE"):
             return
         kind = "message_create" if event_type == "MESSAGE_CREATE" else "message_update"

@@ -18,7 +18,7 @@ class GatewayTests(unittest.TestCase):
         identify = identify_payload(cfg)
         self.assertEqual(identify["op"], 2)
         self.assertEqual(identify["d"]["intents"], INTENTS)
-        self.assertEqual(INTENTS, 37377)
+        self.assertEqual(INTENTS, 46593)
         self.assertEqual(identify["d"]["presence"]["status"], "online")
         self.assertEqual(heartbeat_payload(7), {"op": 1, "d": 7})
         resume = resume_payload(cfg, "session", 9)

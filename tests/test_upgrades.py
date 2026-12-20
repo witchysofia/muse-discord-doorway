@@ -460,3 +460,22 @@ class DaemonControlTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReactionAndNameWakeTests(unittest.TestCase):
+    def test_reaction_own_message_wakes_and_others_coalesce(self):
+        f=HouseFilter(cfg(reaction_visibility_enabled=True,reaction_visibility_channel_ids=["test"]),rng=random.Random(21))
+        f.handle_event(event(1,author="bot",ts=1000))
+        wake=f.handle_reaction({"channel_id":"test","message_id":"1","user_id":"human","emoji":{"name":"🫶"}},ts=1010)
+        self.assertTrue(wake["wake"]); self.assertEqual(wake["reason"],"reaction")
+        self.assertEqual(wake["reactions"][0]["emoji"],"🫶")
+        f.handle_event(event(2,author="someone",ts=1020))
+        coalesced=f.handle_reaction({"channel_id":"test","message_id":"2","user_id":"human","emoji":{"name":"👍"}},ts=1030)
+        self.assertFalse(coalesced["wake"])
+        wake2=f.handle_event(event(3,mentions_bot=True,ts=1040))
+        self.assertEqual(wake2["reactions"][0]["emoji"],"👍")
+    def test_name_wake_soft_exact_not_substring_or_quote(self):
+        f=HouseFilter(cfg(name_wake_enabled=True,name_wake_channel_ids=["test"],name_wake_names=["Mochi"]),rng=random.Random(22))
+        e=event(1,ts=1000);e.content="mochiyaki";self.assertFalse(f.handle_event(e)["wake"])
+        e=event(2,ts=1010);e.content='"Mochi"';self.assertFalse(f.handle_event(e)["wake"])
+        e=event(3,ts=1020);e.content="Mochi, porch?";wake=f.handle_event(e)
+        self.assertEqual(wake["reason"],"name_wake"); self.assertTrue(wake["name_wake"]["soft"])

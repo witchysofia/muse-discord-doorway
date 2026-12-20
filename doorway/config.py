@@ -47,6 +47,11 @@ class GatewayConfig:
     expecting_reply_max_ttl_seconds: float = 604800  # 7d
     max_replies_per_wake: int = 2
     max_reactions_per_wake: int = 3
+    reaction_visibility_enabled: bool = False
+    reaction_visibility_channel_ids: list[str] = field(default_factory=list)
+    name_wake_enabled: bool = False
+    name_wake_channel_ids: list[str] = field(default_factory=list)
+    name_wake_names: list[str] = field(default_factory=list)
     dm_delay_min_seconds: float = 20
     dm_delay_max_seconds: float = 180
     dm_active_window_seconds: float = 900
@@ -89,8 +94,11 @@ class GatewayConfig:
             str(k): float(v) for k, v in dict(cfg.ambient_heat_room_kind_weights or {}).items()}
         cfg.dm_channels = {str(k): str(v) for k, v in dict(cfg.dm_channels or {}).items()}
         cfg.proactive_channel_ids = [str(x) for x in cfg.proactive_channel_ids or []]
+        cfg.reaction_visibility_channel_ids = [str(x) for x in cfg.reaction_visibility_channel_ids or []]
+        cfg.name_wake_channel_ids = [str(x) for x in cfg.name_wake_channel_ids or []]
+        cfg.name_wake_names = [str(x) for x in cfg.name_wake_names or []]
         cfg.discord_bot_token = os.environ.get("DISCORD_BOT_TOKEN", "")
-        cfg.queue_api_key = os.environ.get("DOORWAY_QUEUE_API_KEY", "")
+        cfg.queue_api_key = os.environ.get("DOORWAY_QUEUE_API_KEY") or os.environ.get("MOCHI_QUEUE_API_KEY", "")
         def csv(name):
             return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
         if os.environ.get("DISCORD_APPLICATION_ID"): cfg.application_id=os.environ["DISCORD_APPLICATION_ID"]; cfg.bot_user_id=cfg.bot_user_id or cfg.application_id
@@ -100,6 +108,11 @@ class GatewayConfig:
         if csv("DISCORD_DM_WHITELIST_USER_IDS"): cfg.dm_whitelist_user_ids=csv("DISCORD_DM_WHITELIST_USER_IDS")
         if csv("DISCORD_CAP_EXEMPT_USER_IDS"): cfg.cap_exempt_user_ids=csv("DISCORD_CAP_EXEMPT_USER_IDS")
         if csv("DISCORD_PROACTIVE_CHANNEL_IDS"): cfg.proactive_channel_ids=csv("DISCORD_PROACTIVE_CHANNEL_IDS")
+        if csv("DISCORD_REACTION_VISIBILITY_CHANNEL_IDS"): cfg.reaction_visibility_channel_ids=csv("DISCORD_REACTION_VISIBILITY_CHANNEL_IDS")
+        if csv("DISCORD_NAME_WAKE_CHANNEL_IDS"): cfg.name_wake_channel_ids=csv("DISCORD_NAME_WAKE_CHANNEL_IDS")
+        if csv("DISCORD_NAME_WAKE_NAMES"): cfg.name_wake_names=csv("DISCORD_NAME_WAKE_NAMES")
+        for env,name in (("DOORWAY_REACTION_VISIBILITY_ENABLED","reaction_visibility_enabled"),("DOORWAY_NAME_WAKE_ENABLED","name_wake_enabled")):
+            if os.environ.get(env): setattr(cfg,name,os.environ[env].strip().lower() in ("1","true","yes","on"))
         if os.environ.get("DOORWAY_PROACTIVE_ENABLED"):
             cfg.proactive_enabled = os.environ["DOORWAY_PROACTIVE_ENABLED"].strip().lower() in ("1", "true", "yes", "on")
         if os.environ.get("DOORWAY_API_HOST"): cfg.api_host=os.environ["DOORWAY_API_HOST"]
@@ -134,6 +147,10 @@ class GatewayConfig:
             if self.proactive_min_interval_seconds <= 0 or \
                     self.proactive_max_interval_seconds < self.proactive_min_interval_seconds:
                 problems.append("proactive interval bounds are invalid")
+        for label, enabled, channels in (("reaction_visibility",self.reaction_visibility_enabled,self.reaction_visibility_channel_ids),("name_wake",self.name_wake_enabled,self.name_wake_channel_ids)):
+            if enabled and not channels: problems.append(f"{label}_enabled but no {label}_channel_ids opt-in rooms")
+            unknown=[c for c in channels if c not in self.channel_whitelist_ids]
+            if unknown: problems.append(f"{label}_channel_ids must also be whitelisted channels")
         if self.ambient_heat_enabled and self.ambient_time_sweep_seconds > 0:
             if self.ambient_heat_floor_seconds <= 0 or \
                     self.ambient_heat_floor_seconds > self.ambient_time_sweep_seconds:

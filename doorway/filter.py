@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -65,6 +66,7 @@ class RoomState:
     next_proactive_ts: float = 0
     last_proactive_ts: float = 0
     consecutive_proactive_quiet: int = 0
+    pending_reactions: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -113,6 +115,7 @@ def _normalize_attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "proxy_url": str(raw.get("proxy_url") or ""),
             "description": str(raw.get("description") or ""),
             "spoiler": bool(int(raw.get("flags") or 0) & 8),
+            "animated": str(raw.get("content_type") or "").lower() in {"image/gif", "image/webp"} or str(raw.get("filename") or "").lower().endswith((".gif", ".webp")),
         })
     return out
 
@@ -579,6 +582,7 @@ class HouseFilter:
             "max_reactions_per_wake": self.config.max_reactions_per_wake,
             "room_context": self.room_context_payload(event.channel_id, event.is_dm,
                                                       now if now is not None else event.ts),
+            "reactions": self._drain_reactions(event.channel_id),
         }
         if extra:
             payload.update(extra)
@@ -698,6 +702,50 @@ class HouseFilter:
                 }})})
         return due
 
+
+    def _drain_reactions(self, channel_id: str) -> list[dict[str, Any]]:
+        room=self.room(channel_id); out=room.pending_reactions[-20:]; room.pending_reactions=[]; return out
+
+    def _name_wake_match(self, event: Event) -> str | None:
+        cfg=self.config
+        if not cfg.name_wake_enabled or event.channel_id not in cfg.name_wake_channel_ids or event.is_dm:
+            return None
+        content=event.content or ""
+        # Downgrade quoted/reported/blockquoted names.
+        scrubbed=re.sub(r'^>.*$', '', content, flags=re.M)
+        scrubbed=re.sub(r'"[^"]*"|\'[^\']*\'|`[^`]*`', '', scrubbed)
+        scrubbed=re.sub(r'\b(?:said|says|asked|wrote|quoted)\b[^.!?]*', '', scrubbed, flags=re.I)
+        for name in cfg.name_wake_names or ["Mochi"]:
+            if re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)', scrubbed, flags=re.I):
+                return name
+        return None
+
+    def handle_reaction(self, data: dict[str, Any], removed: bool=False, ts: float | None=None) -> dict[str, Any]:
+        cfg=self.config; stamp=ts if ts is not None else time.time()
+        channel_id=str(data.get("channel_id") or ""); message_id=str(data.get("message_id") or "")
+        user_id=str(data.get("user_id") or (data.get("member") or {}).get("user",{}).get("id") or "")
+        if self.disabled: return {"wake":False,"reason":"disabled"}
+        if not cfg.reaction_visibility_enabled or channel_id not in cfg.reaction_visibility_channel_ids:
+            return {"wake":False,"reason":"reaction_visibility_not_enabled"}
+        if channel_id not in cfg.channel_whitelist_ids: return {"wake":False,"reason":"channel_not_whitelisted"}
+        if not user_id or user_id==cfg.bot_user_id: return {"wake":False,"reason":"self_reaction"}
+        room=self.room(channel_id)
+        target=next((h for h in reversed(room.history) if h.get("message_id")==message_id),None)
+        emoji=data.get("emoji") or {}
+        reaction={"kind":"reaction_remove" if removed else "reaction_add","channel_id":channel_id,"message_id":message_id,
+                  "message_author_id":str((target or {}).get("author_id") or ""),"user_id":user_id,
+                  "emoji":str(emoji.get("name") or ""),"emoji_id":str(emoji.get("id") or ""),"ts":stamp,
+                  "own_message":bool(target and str(target.get("author_id"))==cfg.bot_user_id)}
+        room.pending_reactions=(room.pending_reactions+[reaction])[-50:]
+        # Own-message add is a quiet receipt: ambient wake, never obligation.
+        # Others/remove coalesce into next wake.
+        if reaction["own_message"] and not removed and not self.is_deliberate_sleeping(stamp) and stamp>=room.sleep_until:
+            event=Event(kind="reaction",message_id=message_id,author_id=user_id,channel_id=channel_id,
+                        guild_id=str(data.get("guild_id")) if data.get("guild_id") else None,ts=stamp)
+            self._mark_wake(room,stamp)
+            return {"wake":True,**self.wake_payload(event,"reaction",extra={"reaction_trigger":reaction})}
+        return {"wake":False,"reason":"reaction_coalesced","reaction":reaction}
+
     def handle_event(self, event: Event) -> dict[str, Any]:
         if self.disabled:
             return {"wake": False, "reason": "disabled", "disable_reason": self.disable_reason}
@@ -780,6 +828,10 @@ class HouseFilter:
                 event, "expecting_reply",
                 extra=self._flag_extra(self._trigger_flag(flag, event)))}
 
+        matched_name=self._name_wake_match(event)
+        if matched_name:
+            room.ambient_counter=0; self._mark_wake(room,event.ts)
+            return {"wake":True,**self.wake_payload(event,"name_wake",extra={"name_wake":{"matched_name":matched_name,"trigger_message_id":event.message_id,"soft":True,"silence_valid":True}})}
         room.ambient_counter += 1
         self._mark_unseen(room, event)
         if room.ambient_counter >= room.ambient_target:
